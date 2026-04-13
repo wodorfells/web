@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>УЗ Світло</title>
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --tg-theme-bg-color: #0f172a;
+            --tg-theme-text-color: #ffffff;
+            --accent-color: #38bdf8;
+            --card-bg: rgba(30, 41, 59, 0.7);
+        }
+
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: var(--tg-theme-bg-color);
+            color: var(--tg-theme-text-color);
+            margin: 0;
+            padding: 16px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            overflow-x: hidden;
+        }
+
+        .container { width: 100%; max-width: 500px; }
+
+        /* Header */
+        .header {
+            text-align: center;
+            margin-bottom: 24px;
+            animation: fadeInDown 0.5s ease;
+        }
+
+        h1 { font-size: 24px; margin-bottom: 4px; color: var(--accent-color); }
+        .subtitle { font-size: 14px; opacity: 0.7; }
+
+        /* Card Style */
+        .card {
+            background: var(--card-bg);
+            backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 20px;
+            padding: 20px;
+            margin-bottom: 16px;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.2);
+            transition: transform 0.2s;
+        }
+
+        /* Form Elements */
+        select {
+            width: 100%;
+            padding: 12px;
+            border-radius: 12px;
+            background: #334155;
+            color: white;
+            border: none;
+            outline: none;
+            font-size: 16px;
+            margin-top: 8px;
+        }
+
+        .btn {
+            background: linear-gradient(135deg, #38bdf8 0%, #3b82f6 100%);
+            color: white;
+            border: none;
+            padding: 14px;
+            width: 100%;
+            border-radius: 12px;
+            font-weight: 600;
+            font-size: 16px;
+            cursor: pointer;
+            margin-top: 10px;
+            box-shadow: 0 4px 15px rgba(56, 189, 248, 0.4);
+        }
+
+        .btn:active { transform: scale(0.98); }
+
+        /* Schedule Output */
+        #schedule-output {
+            white-space: pre-wrap;
+            font-family: 'Courier New', monospace;
+            font-size: 13px;
+            line-height: 1.6;
+            background: rgba(0, 0, 0, 0.3);
+            padding: 15px;
+            border-radius: 12px;
+            border-left: 3px solid var(--accent-color);
+            display: none;
+        }
+
+        .status-badge {
+            display: inline-block;
+            padding: 4px 12px;
+            border-radius: 20px;
+            font-size: 12px;
+            background: rgba(56, 189, 248, 0.2);
+            color: var(--accent-color);
+            margin-bottom: 10px;
+        }
+
+        @keyframes fadeInDown {
+            from { opacity: 0; transform: translateY(-20px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        .loader {
+            display: none;
+            border: 3px solid #f3f3f3;
+            border-top: 3px solid var(--accent-color);
+            border-radius: 50%;
+            width: 24px;
+            height: 24px;
+            animation: spin 1s linear infinite;
+            margin: 10px auto;
+        }
+
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>⚡ УЗ Світло</h1>
+            <p class="subtitle">Моніторинг графіків відключень</p>
+        </div>
+
+        <div class="card">
+            <label>Ваш регіон:</label>
+            <select id="region-select"></select>
+            <button class="btn" onclick="fetchSchedule()">Отримати графік</button>
+            <div id="loader" class="loader"></div>
+        </div>
+
+        <div id="result-card" class="card" style="display: none;">
+            <div id="update-time" class="status-badge"></div>
+            <div id="schedule-output"></div>
+        </div>
+    </div>
+
+    <script>
+        const tg = window.Telegram.WebApp;
+        tg.expand();
+        
+        const REGIONS = {
+            "Kyiv (city)": "649725", "Vinnytsia": "622232", "Volyn": "622240",
+            "Dnipropetrovsk": "622248", "Donetsk": "622256", "Zhytomyr": "622264",
+            "Zakarpattia": "622272", "Zaporizhzhia": "622280", "Ivano-Frankivsk": "622288",
+            "Kyiv oblast": "622296", "Kirovohrad": "622304", "Luhansk": "622312",
+            "Lviv": "622320", "Mykolaiv": "622328", "Odesa": "622336",
+            "Poltava": "622344", "Rivne": "622352", "Sumy": "622360",
+            "Ternopil": "622368", "Kharkiv": "622376", "Kherson": "622384",
+            "Khmelnytskyi": "622392", "Cherkasy": "622400", "Chernivtsi": "622408",
+            "Chernihiv": "622416", "Crimea": "622424"
+        };
+
+        const select = document.getElementById('region-select');
+        Object.entries(REGIONS).forEach(([name, id]) => {
+            const opt = document.createElement('option');
+            opt.value = id;
+            opt.innerHTML = name;
+            select.appendChild(opt);
+        });
+
+        async function fetchSchedule() {
+            const regionId = select.value;
+            const loader = document.getElementById('loader');
+            const output = document.getElementById('schedule-output');
+            const resultCard = document.getElementById('result-card');
+            
+            loader.style.display = 'block';
+            
+            try {
+                // Замените URL на ваш реальный URL бэкенда
+                const response = await fetch(`/api/get_schedule?region_id=${regionId}`);
+                const data = await response.json();
+                
+                document.getElementById('update-time').innerText = "🗓 " + data.date;
+                output.innerText = data.schedule;
+                output.style.display = 'block';
+                resultCard.style.display = 'block';
+            } catch (e) {
+                tg.showAlert("Помилка при завантаженні даних");
+            } finally {
+                loader.style.display = 'none';
+            }
+        }
+    </script>
+</body>
+</html>
